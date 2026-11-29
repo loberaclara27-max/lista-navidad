@@ -404,11 +404,20 @@ function pFicha() {
         </div>`).join('')}
         ${f.enlaces.length < 5 ? '<button type="button" class="anadir-enlace" data-accion="anadirEnlace">+ Añadir otro enlace</button>' : ''}
       </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <span class="etiqueta">Fotos de ejemplo <span style="font-weight:400;color:#8a7a72">(hasta 3)</span></span>
+        <div class="fila-fotos">
+          ${f.fotos.map((x, i) => `<div class="foto-ejemplo"><img src="${esc(x.url)}" alt="Foto de ejemplo ${i + 1}">
+            <button type="button" class="quitar-foto" data-accion="quitarFotoDeseo" data-valor="${i}" aria-label="Quitar foto ${i + 1}">${CERRAR}</button></div>`).join('')}
+          ${f.fotos.length < 3 ? `<label class="foto-ejemplo anadir-foto"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg><span>Añadir</span>
+            <input type="file" accept="image/*" multiple class="subir" data-ficha-foto="1" aria-label="Añadir fotos de ejemplo"></label>` : ''}
+        </div>
+      </div>
       <div style="display:flex;flex-direction:column;gap:2px">
         <label for="f-obs" class="etiqueta">Más pistas</label>
         <textarea id="f-obs" class="campo" data-ficha="observaciones" rows="3" placeholder="Color, modelo… cuanto más concreto, más ${esSanta() ? 'acierta Santa' : 'aciertan los Reyes'}" style="resize:none;line-height:30px;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 29px,rgba(120,92,76,.32) 29px,rgba(120,92,76,.32) 30px);border-bottom:none">${esc(f.observaciones)}</textarea>
       </div>
-      <button type="submit" class="boton" id="btn-regalo" style="margin-top:4px;align-self:center;min-height:48px;padding:0 30px;box-shadow:0 3px 0 #6e1c1d" ${f.nombre.trim() && !st.ocupado ? '' : 'disabled'}>Guardar regalo</button>
+      <button type="submit" class="boton" id="btn-regalo" style="margin-top:4px;align-self:center;min-height:48px;padding:0 30px;box-shadow:0 3px 0 #6e1c1d" ${f.nombre.trim() && !st.ocupado ? '' : 'disabled'}>${st.ocupado ? 'Guardando…' : 'Guardar regalo'}</button>
       ${f.id ? `<button type="button" class="boton-sec" style="align-self:center" data-accion="borrarDeseo">Quitar de mi carta</button>` : ''}
     </form>
   </div>`;
@@ -601,11 +610,12 @@ const acciones = {
     await guardarCarta(false);
   },
   async guardarCarta() { await guardarCarta(true); },
-  nuevoDeseo() { st.ficha = { id: null, nombre: '', tienda: '', talla: '', enlaces: [''], observaciones: '' }; render(); setTimeout(() => document.getElementById('f-nombre')?.focus(), 30); },
+  nuevoDeseo() { st.ficha = { id: null, nombre: '', tienda: '', talla: '', enlaces: [''], observaciones: '', fotos: [] }; render(); setTimeout(() => document.getElementById('f-nombre')?.focus(), 30); },
   editarDeseo(id) {
     const d = st.deseos.find((x) => x.id === id);
-    if (d) { st.ficha = { id: d.id, nombre: d.nombre || '', tienda: d.tienda || '', talla: d.talla || '', enlaces: (String(d.enlace || '').split(/[\s,]+/).filter(Boolean).length ? String(d.enlace).split(/[\s,]+/).filter(Boolean) : ['']), observaciones: d.observaciones || '' }; render(); }
+    if (d) { st.ficha = { id: d.id, nombre: d.nombre || '', tienda: d.tienda || '', talla: d.talla || '', enlaces: (String(d.enlace || '').split(/[\s,]+/).filter(Boolean).length ? String(d.enlace).split(/[\s,]+/).filter(Boolean) : ['']), observaciones: d.observaciones || '', fotos: (d.fotos || []).map((url) => ({ url })) }; render(); }
   },
+  quitarFotoDeseo(i) { st.ficha.fotos.splice(Number(i), 1); render(); },
   anadirEnlace() { st.ficha.enlaces.push(''); render(); setTimeout(() => document.getElementById(`f-enlace-${st.ficha.enlaces.length - 1}`)?.focus(), 30); },
   quitarEnlace(i) { st.ficha.enlaces.splice(Number(i), 1); render();
   },
@@ -654,11 +664,23 @@ async function guardarRegalo() {
   st.ocupado = true;
   const enlaces = f.enlaces.map((u) => u.trim()).filter(Boolean).map((u) => (/^https?:\/\//i.test(u) ? u : `https://${u}`));
   const args = { p_nombre: f.nombre, p_tienda: f.tienda, p_talla: f.talla, p_enlace: enlaces.join('\n'), p_observaciones: f.observaciones };
-  const { error } = f.id
+  render();
+  const fotos = [];
+  for (const x of f.fotos) {
+    if (!x.file) { fotos.push(x.url); continue; }
+    const url = await subirFoto(x.file, 1000);
+    if (!url) return fallo(null, 'No hemos podido subir una de las fotos. Inténtalo otra vez.');
+    x.url = url; delete x.file; fotos.push(url);
+  }
+  const { data, error } = f.id
     ? await sb.rpc('editar_deseo', Object.assign({ p_id: f.id }, args))
     : await sb.rpc('crear_deseo', Object.assign({ p_perfil: perfilCarta().id }, args));
-  st.ocupado = false;
   if (error) return fallo(error, 'No hemos podido guardar el regalo.');
+  const id = f.id || data;
+  if (!f.id) f.id = id;
+  const { error: e2 } = await sb.rpc('fotos_deseo', { p_id: id, p_fotos: fotos });
+  st.ocupado = false;
+  if (e2) return fallo(e2, 'El regalo se ha guardado, pero no las fotos. Inténtalo otra vez.');
   st.ficha = null;
   await cargarCarta(); st.popup = false; render();
 }
@@ -690,7 +712,7 @@ async function cargarFamilia() {
   const [p, o, r, f] = await Promise.all([
     sb.from('perfiles').select('id,nombre,emoji,foto_url,rol,user_id,gestionado_por,ocasion_id,creado_en').eq('familia_id', fam).order('creado_en'),
     sb.from('ocasiones').select('id,nombre,icono,mes,dia,orden').eq('familia_id', fam).order('orden'),
-    sb.from('regalos').select('id,para_perfil_id,elfo_perfil_id,nombre,tienda,talla,enlace,observaciones,ocasion_id,estado,escondite,favorito,precio,pagado_por_perfil_id,reembolsado,fuera_de_lista,creado_en')
+    sb.from('regalos').select('id,para_perfil_id,elfo_perfil_id,nombre,tienda,talla,enlace,observaciones,fotos,ocasion_id,estado,escondite,favorito,precio,pagado_por_perfil_id,reembolsado,fuera_de_lista,creado_en')
       .eq('familia_id', fam).eq('temporada', temporada()).eq('retirado', false).order('creado_en'),
     sb.from('familias').select('codigo_invitacion').eq('id', fam).maybeSingle()
   ]);
@@ -729,6 +751,11 @@ function estadoVisible(r) {
 }
 const chip = (k, extra = '') => `<span class="chip" style="background:${k[2]};color:${k[1]};${extra}"><span class="chip-punto" aria-hidden="true" style="background:${k[1]}"></span>${k[0]}</span>`;
 const enlacesDe = (r) => String(r.enlace || '').split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^https?:\/\//i.test(x));
+function filaFotos(r) {
+  const fs = (r.fotos || []).filter((u) => /^https:\/\//i.test(u));
+  if (!fs.length) return '';
+  return `<div class="fila-fotos fila-fotos-tabla">${fs.map((u, i) => `<a class="foto-ejemplo peq" href="${esc(u)}" target="_blank" rel="noopener" aria-label="Ver foto de ejemplo ${i + 1}"><img src="${esc(u)}" alt=""></a>`).join('')}</div>`;
+}
 function filaEnlaces(r) {
   const ls = enlacesDe(r);
   if (!ls.length) return '';
@@ -772,6 +799,7 @@ function hojaRegalo(r, pequena) {
         <div class="celda"><span class="maquina">Talla:</span><span class="mano m22">${esc(r.talla || '—')}</span></div></div>
       ${elfo}
       ${r.observaciones ? `<div class="celda"><span class="maquina">Notas:</span><span class="mano m21">${esc(r.observaciones)}</span></div>` : ''}
+      ${filaFotos(r)}
       ${filaEnlaces(r)}
     </div>
     ${conFoto ? `<div class="polaroid-regalo"><div class="foto">${fotoOEmoji(p)}</div></div>` : ''}
@@ -957,6 +985,7 @@ function fichaTarea() {
             ${st.fam.ocasiones.map((oc) => `<button type="button" role="radio" aria-checked="${f.ocasion === oc.id}" class="opcion" data-accion="ocasionTarea" data-valor="${oc.id}" style="${f.ocasion === oc.id ? 'background:#24402f;color:#fff;border-color:#24402f' : ''}">${esc(oc.icono || '')} ${esc(oc.nombre)}</button>`).join('')}
           </div></div>
         ${r.observaciones ? `<div class="celda"><span class="maquina">Notas:</span><span class="mano m20">${esc(r.observaciones)}</span></div>` : ''}
+        ${filaFotos(r)}
         ${filaEnlaces(r)}
       </div>
       <button type="submit" class="boton boton-peq" style="align-self:center" ${st.ocupado ? 'disabled' : ''}>${st.ocupado ? 'Guardando…' : 'Guardar'}</button>
@@ -1232,6 +1261,7 @@ function hojaCasa() {
         <div class="celda"><label for="h-esc" class="maquina">Escondido en:</label><input id="h-esc" class="campo-ficha" data-hoja="escondite" type="text" value="${esc(h.escondite)}" placeholder="—"></div>
       </div>
       ${r.tienda || r.talla ? `<div class="celda"><span class="maquina">Tienda / talla:</span><span class="mano m20">${esc([r.tienda, r.talla].filter(Boolean).join(' · '))}</span></div>` : ''}
+      ${filaFotos(r)}
       ${filaEnlaces(r)}`;
   }
   const ok = h.tipo === 'regalo' || ((h.nombre || '').trim() && (h.tipo !== 'persona' || h.rol !== 'familiar' || h.ocasion));
@@ -1481,13 +1511,13 @@ async function guardarHojaCasa() {
   app.addEventListener('pointercancel', soltar);
 })();
 
-async function subirFoto(file) {
+async function subirFoto(file, lado = 600) {
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
-  const lado = 600, k = Math.min(1, lado / Math.max(img.width, img.height));
+  const k = Math.min(1, lado / Math.max(img.width, img.height));
   const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
-  const ruta = `${st.uid}/${Date.now()}.jpg`;
+  const ruta = `${st.uid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
   const { error } = await sb.storage.from('fotos').upload(ruta, blob, { contentType: 'image/jpeg', upsert: false });
   if (error) { console.error(error); st.avisoFoto = 'No hemos podido subir la foto. Inténtalo otra vez.'; return ''; }
   st.avisoFoto = '';
@@ -1553,6 +1583,10 @@ app.addEventListener('change', (e) => {
     st.casa.hoja.fotoUrl = URL.createObjectURL(t.files[0]);
     render();
   }
+  else if (t.dataset.fichaFoto && t.files && t.files.length && st.ficha) {
+    Array.from(t.files).slice(0, 3 - st.ficha.fotos.length).forEach((file) => st.ficha.fotos.push({ file, url: URL.createObjectURL(file) }));
+    render();
+  }
   else if (t.id === 'foto' && t.files && t.files[0]) {
     st.perfilForm.foto = t.files[0];
     st.perfilForm.fotoUrl = URL.createObjectURL(t.files[0]);
@@ -1612,7 +1646,7 @@ if (demo) {
     ],
     ocasiones: [{ id: 'reyes', nombre: 'Reyes', icono: '👑', mes: 1, dia: 6 }, { id: 'nino', nombre: 'Niño Jesús', icono: '⭐', mes: 12, dia: 25 }, { id: 'abuelos', nombre: 'Abuelos', icono: '🧓', mes: 11, dia: 15 }, { id: 'pasteles', nombre: 'Pasteles', icono: '🎂' }],
     regalos: [
-      { id: 'r1', para_perfil_id: 'lucas', nombre: 'Patines en línea', tienda: 'Decathlon', talla: '34–37', observaciones: 'Ajustables, con protecciones', enlace: 'https://a.es https://b.es', estado: 'pendiente' },
+      { id: 'r1', para_perfil_id: 'lucas', fotos: ['https://loberaclara27-max.github.io/lista-navidad/img/regalo-rojo.png', 'https://loberaclara27-max.github.io/lista-navidad/img/campana.png'], nombre: 'Patines en línea', tienda: 'Decathlon', talla: '34–37', observaciones: 'Ajustables, con protecciones', enlace: 'https://a.es https://b.es', estado: 'pendiente' },
       { id: 'r2', para_perfil_id: 'carmen', nombre: 'Manta para el sofá', tienda: 'El Corte Inglés', estado: 'pendiente' },
       { id: 'r3', para_perfil_id: 'martina', nombre: 'Pijama de renos', elfo_perfil_id: 'yo', ocasion_id: 'reyes', estado: 'pedido', precio: 24.9, pagado_por_perfil_id: 'yo' },
       { id: 'r4', para_perfil_id: 'lucas', nombre: 'Linterna frontal', elfo_perfil_id: 'yo', ocasion_id: 'reyes', estado: 'en_casa', escondite: 'Armario del pasillo' },

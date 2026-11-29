@@ -275,3 +275,13 @@ select.campo-ficha{-webkit-appearance:none;appearance:none;font-family:Caveat,cu
 
 .foto-mini{width:48px;height:48px;font-size:24px;box-shadow:inset 0 0 0 1px rgba(58,51,48,.2)}
 .anadir-enlace{align-self:flex-start;min-height:36px;padding:0 12px;border-radius:999px;border:1.4px dashed rgba(98,86,80,.55);background:rgba(255,250,242,.5);cursor:pointer;font-size:13px;font-weight:600;color:#5e4f48}
+
+/* Fotos de ejemplo de un regalo */
+.fila-fotos{display:flex;gap:10px;flex-wrap:wrap}
+.foto-ejemplo{position:relative;width:76px;height:76px;flex-shrink:0;border-radius:4px;overflow:hidden;background:#fff;box-shadow:0 2px 5px rgba(40,22,10,.3)}
+.foto-ejemplo img{width:100%;height:100%;object-fit:cover;display:block}
+.foto-ejemplo.peq{width:54px;height:54px}
+.anadir-foto{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;background:rgba(255,250,242,.5);border:1.6px dashed rgba(98,86,80,.55);box-shadow:none;color:#5e4f48;font-size:12px;font-weight:600;cursor:pointer}
+.quitar-foto{position:absolute;top:2px;right:2px;width:28px;height:28px;border-radius:50%;border:none;padding:0;background:rgba(43,35,32,.7);color:#fbf3e8;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.quitar-foto svg{width:14px;height:14px}
+.fila-fotos-tabla{padding:8px 10px;gap:8px;flex-wrap:nowrap;overflow-x:auto}
