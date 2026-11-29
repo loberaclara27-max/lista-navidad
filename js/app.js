@@ -676,6 +676,13 @@ const ENLACE_ICONO = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none
 
 st.fam = null;          // { perfiles, ocasiones, regalos, codigo }
 st.tareas = { pestana: 'adoptar', sub: 'elfo', saltados: [], ficha: null, nuevo: null, saliendo: '' };
+// Los regalos saltados se van al final de la cola y se recuerdan en este móvil: Adoptar es una lista sin fin
+const claveSaltados = () => `saltados-${st.perfil ? st.perfil.id : ''}`;
+function leerSaltados() {
+  try { st.tareas.saltados = JSON.parse(localStorage.getItem(claveSaltados()) || '[]'); } catch (e) { st.tareas.saltados = []; }
+  if (st.fam) { const ids = new Set(st.fam.regalos.map((r) => r.id)); st.tareas.saltados = st.tareas.saltados.filter((x) => ids.has(x)); }
+}
+function guardarSaltados() { try { localStorage.setItem(claveSaltados(), JSON.stringify(st.tareas.saltados)); } catch (e) {} }
 st.casa = { pestana: 'familia', persona: null, ocasion: null, hoja: null, copiado: false };
 
 async function cargarFamilia() {
@@ -690,6 +697,7 @@ async function cargarFamilia() {
   const err = p.error || o.error || r.error;
   if (err) throw err;
   st.fam = { perfiles: p.data || [], ocasiones: o.data || [], regalos: r.data || [], codigo: f.data ? f.data.codigo_invitacion : '' };
+  leerSaltados();
 }
 const persona = (id) => (st.fam && st.fam.perfiles.find((x) => x.id === id)) || null;
 const esFamiliar = (p) => p && p.rol === 'familiar';
@@ -1258,11 +1266,11 @@ function tarjetaActual() {
   return cola[0];
 }
 Object.assign(acciones, {
-  pestanaTareas(v) { st.tareas.pestana = v; st.tareas.saltados = []; render(); },
-  subRevisar(v) { st.tareas.sub = v; st.tareas.saltados = []; render(); },
+  pestanaTareas(v) { st.tareas.pestana = v; render(); },
+  subRevisar(v) { st.tareas.sub = v; render(); },
   saltarTarjeta() {
     const r = tarjetaActual(); if (!r) return;
-    lanzarTarjeta('izq', async () => { st.tareas.saltados = st.tareas.saltados.filter((x) => x !== r.id).concat([r.id]); });
+    lanzarTarjeta('izq', async () => { st.tareas.saltados = st.tareas.saltados.filter((x) => x !== r.id).concat([r.id]); guardarSaltados(); });
   },
   adoptarTarjeta() {
     const r = tarjetaActual(); if (!r) return;
