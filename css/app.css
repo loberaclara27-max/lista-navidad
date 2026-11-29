@@ -38,6 +38,10 @@ button,input,textarea{font:inherit}
 
 /* Sobre y código */
 .escena{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px;padding:20px}
+.escena-scroll{min-height:0;overflow-y:auto;overflow-x:hidden;justify-content:flex-start;padding-bottom:calc(28px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
+.escena-scroll>*{flex-shrink:0}
+.escena-scroll>:first-child{margin-top:auto}
+.escena-scroll>:last-child{margin-bottom:auto}
 .escala{width:362px;transform-origin:center;transform:scale(var(--k,1))}
 .sobre{width:362px;height:253px;padding:14px 22px 18px;transform:rotate(-1.5deg);display:flex;flex-direction:column;align-items:center;background:url(../img/sobre.png) 0 0/100% 100% no-repeat;filter:drop-shadow(0 16px 26px rgba(30,20,12,.45)) drop-shadow(0 2px 3px rgba(30,20,12,.3))}
 .reverso{width:362px;height:250px;position:relative;transform:rotate(1.2deg);background:url(../img/sobre-reverso.png) 0 0/100% 100% no-repeat;filter:drop-shadow(0 16px 26px rgba(30,20,12,.45)) drop-shadow(0 2px 3px rgba(30,20,12,.3))}

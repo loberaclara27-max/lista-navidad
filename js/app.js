@@ -233,7 +233,7 @@ function pPerfil() {
   const f = st.perfilForm;
   const nueva = f.familia === 'nueva';
   return `
-  <main class="pantalla cuadros"><div class="escena" style="gap:28px">
+  <main class="pantalla cuadros"><div class="escena escena-scroll" style="gap:28px">
     <div class="escala"><div class="hoja-perfil sombra">
       <div style="position:absolute;left:203px;top:26px;width:146px;height:152px;background:#3b3a38;overflow:hidden">
         ${f.fotoUrl ? `<img src="${esc(f.fotoUrl)}" alt="Tu foto" style="width:100%;height:100%;object-fit:cover;display:block">`
@@ -944,10 +944,16 @@ function fichaTarea() {
           <div role="radiogroup" aria-labelledby="pag-etq" class="fila-pagadores">
             ${elfosFamilia().map((e) => `<button type="button" role="radio" aria-checked="${f.pagado === e.id}" class="pagador" data-accion="pagadoTarea" data-valor="${e.id}"><span class="circulo-pagador${f.pagado === e.id ? ' activo' : ''}" aria-hidden="true">${fotoOEmoji(e)}</span><span class="nombre-pagador">${esc(nombreDe(e.id))}</span></button>`).join('')}
           </div></div>
+        <div class="celda"><span class="maquina" id="oct-etq">Ocasión:</span>
+          <div role="radiogroup" aria-labelledby="oct-etq" class="opciones">
+            ${st.fam.ocasiones.map((oc) => `<button type="button" role="radio" aria-checked="${f.ocasion === oc.id}" class="opcion" data-accion="ocasionTarea" data-valor="${oc.id}" style="${f.ocasion === oc.id ? 'background:#24402f;color:#fff;border-color:#24402f' : ''}">${esc(oc.icono || '')} ${esc(oc.nombre)}</button>`).join('')}
+          </div></div>
         ${r.observaciones ? `<div class="celda"><span class="maquina">Notas:</span><span class="mano m20">${esc(r.observaciones)}</span></div>` : ''}
         ${filaEnlaces(r)}
       </div>
       <button type="submit" class="boton boton-peq" style="align-self:center" ${st.ocupado ? 'disabled' : ''}>${st.ocupado ? 'Guardando…' : 'Guardar'}</button>
+      <button type="button" class="boton-sec borde" style="align-self:center${f.confirmarDevolver ? ';background:#9e2a2b;color:#fbf3e8;border-color:#9e2a2b' : ''}" data-accion="devolverTarea" ${st.ocupado ? 'disabled' : ''}>${f.confirmarDevolver ? '¿Seguro? Toca otra vez para devolverlo' : '↩︎ Devolver a Adoptar'}</button>
+      ${f.confirmarDevolver ? '<span class="nota-peq" style="align-self:center;text-align:center;margin-top:-8px">Dejará de ser tuyo y volverá a la pila para que lo adopte otro elfo.</span>' : ''}
     </form>
   </div>`;
 }
@@ -1285,12 +1291,26 @@ Object.assign(acciones, {
   },
   abrirTarea(id) {
     const r = st.fam.regalos.find((x) => x.id === id); if (!r) return;
-    st.tareas.ficha = { id, estado: r.estado === 'entregado' ? 'envuelto' : r.estado, precio: r.precio != null ? String(r.precio).replace('.', ',') : '', pagado: r.pagado_por_perfil_id || st.perfil.id, escondite: r.escondite || '' };
+    st.tareas.ficha = { id, estado: r.estado === 'entregado' ? 'envuelto' : r.estado, precio: r.precio != null ? String(r.precio).replace('.', ',') : '', pagado: r.pagado_por_perfil_id || st.perfil.id, escondite: r.escondite || '', ocasion: r.ocasion_id || '', confirmarDevolver: false };
     render();
   },
   cerrarTarea() { st.tareas.ficha = null; render(); },
   estadoTarea(v) { st.tareas.ficha.estado = v; render(); },
   pagadoTarea(v) { st.tareas.ficha.pagado = v; render(); },
+  ocasionTarea(v) { const f = st.tareas.ficha; f.ocasion = f.ocasion === v ? '' : v; render(); },
+  async devolverTarea() {
+    const f = st.tareas.ficha; if (!f) return;
+    if (!f.confirmarDevolver) { f.confirmarDevolver = true; return render(); }
+    const r = st.fam.regalos.find((x) => x.id === f.id); if (!r) return;
+    st.ocupado = true; st.error = ''; render();
+    const datos = { elfo_perfil_id: null, estado: 'pendiente', escondite: null };
+    if (!r.reembolsado && (!r.pagado_por_perfil_id || r.pagado_por_perfil_id === st.perfil.id)) { datos.pagado_por_perfil_id = null; datos.precio = null; }
+    const { error } = await sb.from('regalos').update(datos).eq('id', f.id).eq('elfo_perfil_id', st.perfil.id);
+    st.ocupado = false;
+    if (error) return fallo(error, 'No hemos podido devolverlo a Adoptar.');
+    st.tareas.ficha = null;
+    await recargarFamilia();
+  },
   nuevoRegaloSorpresa(para) { st.tareas.nuevo = { para: para || '', nombre: '', tienda: '', talla: '', enlace: '', observaciones: '' }; render(); },
   cerrarNuevo() { st.tareas.nuevo = null; render(); },
   paraNuevo(v) { st.tareas.nuevo.para = v; render(); },
@@ -1348,7 +1368,10 @@ async function guardarTarea() {
   const precio = f.precio.trim() ? Number(f.precio.replace(/\s|€/g, '').replace(',', '.')) : null;
   if (f.precio.trim() && !(precio >= 0)) { st.error = 'Escribe el precio como 12,50'; return render(); }
   st.ocupado = true; render();
-  const { error } = await sb.from('regalos').update({ estado: f.estado, precio, pagado_por_perfil_id: f.pagado || null, escondite: f.escondite.trim() || null }).eq('id', f.id);
+  const r = st.fam.regalos.find((x) => x.id === f.id);
+  const datos = { estado: f.estado, precio, pagado_por_perfil_id: f.pagado || null, escondite: f.escondite.trim() || null };
+  if (r && (f.ocasion || null) !== (r.ocasion_id || null)) datos.ocasion_id = f.ocasion || null;
+  const { error } = await sb.from('regalos').update(datos).eq('id', f.id);
   st.ocupado = false;
   if (error) return fallo(error, 'No hemos podido guardar los cambios.');
   st.tareas.ficha = null;
