@@ -94,11 +94,56 @@ function fallo(e, texto) {
   }
 })();
 
+// ---------- Dónde se abre la app ----------
+const UA = navigator.userAgent || '';
+const esIOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const esAndroid = /Android/i.test(UA);
+const navegadorInterno = /FBAN|FBAV|FB_IAB|Instagram|Line\/|GSA\/|Twitter|LinkedInApp|MicroMessenger|Snapchat|WhatsApp|TikTok|musical_ly|Pinterest/i.test(UA);
+const instalada = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+let promptInstalar = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); promptInstalar = e; if (st.pantalla !== 'sobre' && st.pantalla !== 'codigo') render(); });
+const OTP_KEY = 'codigoPendiente';
+function codigoPendiente() {
+  try { const c = JSON.parse(localStorage.getItem(OTP_KEY) || 'null'); return c && Date.now() - c.t < 55 * 60 * 1000 ? c : null; } catch (e) { return null; }
+}
+function avisoInstalar() {
+  if (instalada() || localStorage.getItem('avisoInicioVisto')) return '';
+  const pasos = esIOS
+    ? '<ol><li>Pulsa <b>Compartir</b> <span aria-hidden="true">(el cuadrado con la flecha ↑)</span>.</li><li>Elige <b>Añadir a pantalla de inicio</b>.</li><li>Abre la app siempre desde ese icono. La primera vez te pedirá el código una última vez.</li></ol>'
+    : esAndroid
+      ? (promptInstalar ? '' : '<ol><li>Pulsa el menú <b>⋮</b> de Chrome.</li><li>Elige <b>Instalar app</b> o <b>Añadir a pantalla de inicio</b>.</li><li>Abre la app siempre desde ese icono.</li></ol>')
+      : '<p style="margin:0">Guarda esta página en marcadores y ábrela siempre desde el mismo navegador.</p>';
+  return `<div class="velo"><div class="sello aviso-inicio" role="dialog" aria-modal="true" aria-labelledby="ai-t">
+    <img src="img/icono-192.png" alt="" aria-hidden="true" width="64" height="64" style="border-radius:16px">
+    <h2 id="ai-t" class="grano titulo" style="margin:0;font-size:22px;text-align:center">Tenla siempre a mano</h2>
+    <p style="margin:0;text-align:center">Añádela a la pantalla de inicio: se abre como una app más y no tendrás que volver a poner el código.</p>
+    ${pasos}
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+      ${promptInstalar && !esIOS ? '<button type="button" class="boton boton-peq" data-accion="instalarApp">Instalar</button>' : ''}
+      <button type="button" class="boton-sec" data-accion="cerrarAvisoInicio">${promptInstalar && !esIOS ? 'Ahora no' : 'Entendido'}</button>
+    </div>
+  </div></div>`;
+}
+function avisoNavegadorInterno() {
+  if (!navegadorInterno) return '';
+  return `<div class="tarjeta-aviso-navegador" role="note">
+    <b>Ábrela en ${esIOS ? 'Safari' : 'Chrome'}</b>
+    <span>Estás dentro de otra app (WhatsApp, Instagram…). Ahí la sesión se pierde y tendrías que poner el código cada vez.</span>
+    <span>${esIOS ? 'Pulsa los tres puntos o la brújula y elige <b>Abrir en Safari</b>' : 'Pulsa el menú ⋮ y elige <b>Abrir en Chrome</b>'}, o copia el enlace y pégalo allí.</span>
+    <button type="button" class="boton-sec" data-accion="copiarEnlaceApp">${st.enlaceCopiado ? '¡Enlace copiado!' : 'Copiar enlace'}</button>
+  </div>`;
+}
+
 // ---------- Carga ----------
 async function cargar() {
   st.pantalla = 'cargando'; render();
   const { data: { session } } = await sb.auth.getSession();
-  if (!session) return ir('sobre');
+  if (!session) {
+    const pend = codigoPendiente();
+    if (pend) { st.email = pend.email; st.codigo = ''; return ir('codigo'); }
+    return ir('sobre');
+  }
+  localStorage.removeItem(OTP_KEY);
   st.uid = session.user.id;
   st.email = session.user.email;
   if (dormido()) return ir('dormido');
@@ -181,6 +226,8 @@ function pSobre() {
         </div>
       </div>
     </div></div>
+    ${avisoNavegadorInterno()}
+    ${!navegadorInterno && esIOS && !instalada() ? '<p class="consejo-inicio">📲 Consejo: antes de entrar, añádela a tu pantalla de inicio (<b>Compartir → Añadir a pantalla de inicio</b>) y entra desde ese icono. Así solo pondrás el código una vez.</p>' : ''}
     <button type="button" class="boton" id="btn-correo" data-accion="enviarCorreo" ${ok && !st.ocupado ? '' : 'disabled'}>${st.ocupado ? 'Enviando…' : 'Ir a mi carta'}</button>
     ${st.error ? `<p class="aviso" style="color:#fbf3e8;background:rgba(158,42,43,.85);padding:8px 14px;border-radius:8px">${esc(st.error)}</p>` : ''}
   </div></main>`;
@@ -532,7 +579,7 @@ const pantallas = {
 };
 function render() {
   const activo = document.activeElement && document.activeElement.id;
-  app.innerHTML = pantallas[st.pantalla]();
+  app.innerHTML = pantallas[st.pantalla]() + (['carta', 'taller', 'tareas', 'casa'].includes(st.pantalla) && !st.popup && !st.cartaDe && !st.demo ? avisoInstalar() : '');
   ajustarEscala();
   if (activo) { const el = document.getElementById(activo); if (el) { el.focus(); if (el.setSelectionRange && el.type !== 'email' && el.type !== 'range') { const n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) {} } } }
 }
@@ -552,6 +599,7 @@ const acciones = {
     st.ocupado = false;
     if (error) return fallo(error, /rate|seconds/i.test(error.message) ? 'Espera un minuto antes de pedir otro código.' : 'No hemos podido enviar el correo. Revisa la dirección.');
     st.email = email; localStorage.setItem('email', email);
+    localStorage.setItem(OTP_KEY, JSON.stringify({ email, t: Date.now() }));
     st.codigo = ''; st.destElegido = true;
     ir('codigo');
     setTimeout(() => document.getElementById('codigo')?.focus(), 50);
@@ -570,7 +618,19 @@ const acciones = {
     render();
     if (!error) { st.error = ''; }
   },
-  cambiarCorreo() { st.codigo = ''; ir('sobre'); },
+  cambiarCorreo() { st.codigo = ''; localStorage.removeItem(OTP_KEY); ir('sobre'); },
+  cerrarAvisoInicio() { localStorage.setItem('avisoInicioVisto', '1'); render(); },
+  async instalarApp() {
+    if (!promptInstalar) return;
+    promptInstalar.prompt();
+    try { await promptInstalar.userChoice; } catch (e) {}
+    promptInstalar = null; localStorage.setItem('avisoInicioVisto', '1'); render();
+  },
+  async copiarEnlaceApp() {
+    const url = location.href.replace(/[?&]demo=[^&]*/, '');
+    try { await navigator.clipboard.writeText(url); st.enlaceCopiado = true; } catch (e) { window.prompt('Copia este enlace y pégalo en el navegador:', url); }
+    render();
+  },
   elegirFamilia(v) { st.perfilForm.familia = v; render(); },
   async guardarPerfil() {
     const f = st.perfilForm;
@@ -1622,6 +1682,7 @@ sb.auth.onAuthStateChange((evento) => { if (evento === 'SIGNED_OUT' && st.pantal
 // Vista previa sin conexión: añade ?demo=sobre|codigo|perfil|carta|taller|espera|dormido a la dirección
 const demo = new URL(location.href).searchParams.get('demo');
 if (demo) {
+  st.demo = demo !== 'instalar';
   st.uid = 'demo';
   st.perfil = { id: 'demo', nombre: 'Willy', rol: 'jefe', familia_id: 'demo', familias: { nombre: 'Lobera Calvo' } };
   st.deseos = [{ id: 'a', nombre: 'Sudadera de Scuffers', tienda: 'Scuffers', talla: 'XL' }, { id: 'b', nombre: 'Zapas guapas verdes' }];
@@ -1658,6 +1719,7 @@ if (demo) {
   if (demo === 'nino') { st.cartaDe = 'lucas'; ir('carta'); }
   else if (demo.startsWith('tareas')) { st.tareas.pestana = demo.split('-')[1] || 'adoptar'; ir('tareas'); }
   else if (demo.startsWith('casa')) { st.casa.pestana = demo.split('-')[1] || 'familia'; ir('casa'); }
+  else if (demo === 'instalar') ir('carta');
   else ir(demo);
 } else {
   cargar().catch((e) => fallo(e));
