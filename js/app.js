@@ -187,7 +187,7 @@ function hojaMiPerfil() {
   const familias = st.perfiles.slice().sort((a, b) => (a.id === st.perfil.id ? -1 : b.id === st.perfil.id ? 1 : 0));
   return `<div class="velo"><form class="ficha hoja-perfil-usuario" role="dialog" aria-modal="true" aria-labelledby="mp-t" data-form="miPerfil" novalidate>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-      <h2 id="mp-t" class="grano titulo" style="margin:0;font-size:22px">Mi perfil</h2>
+      <h2 id="mp-t" style="margin:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0"><span class="grano titulo" style="font-size:22px">Mi perfil</span><span class="maquina" style="font-size:11.5px;letter-spacing:1.5px;color:#5e4f48">en ${esc(st.perfil.familias?.nombre || '')}</span></h2>
       <button type="button" class="cerrar" aria-label="Cerrar" data-accion="cerrarMiPerfil">${CERRAR}</button>
     </div>
     <div style="display:flex;align-items:center;gap:16px">
@@ -200,7 +200,6 @@ function hojaMiPerfil() {
         <div class="celda"><label for="mp-emoji" class="maquina">Emoji:</label><input id="mp-emoji" class="campo-ficha emoji-campo" data-mi="emoji" type="text" value="${esc(m.emoji)}" placeholder="+"></div>
       </div>
     </div>
-    <span class="nota-peq" style="margin-top:-6px">Tu nombre y tu foto solo cambian en «${esc(st.perfil.familias?.nombre || '')}».</span>
     ${st.error ? `<p class="aviso">${esc(st.error)}</p>` : ''}
     <button type="submit" class="boton boton-peq" id="btn-mi" style="align-self:center" ${m.nombre.trim() && !st.ocupado ? '' : 'disabled'}>${st.ocupado ? 'Guardando…' : 'Guardar'}</button>
 
@@ -211,7 +210,7 @@ function hojaMiPerfil() {
         <span class="circulo-blanco" aria-hidden="true">${fotoOEmoji(p)}</span>
         <span style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left">
           <span style="font-weight:700;font-size:15px">${esc(p.familias?.nombre || '')}</span>
-          <span style="font-size:12.5px;color:#5e4f48">${esc(p.nombre)} · ${textoRol(p.rol)}${p.familias?.plan === 'lite' ? ' · intercambio' : ''}</span>
+          <span style="font-size:12.5px;color:#5e4f48">${esc(p.nombre)} · ${textoRol(p.rol)}${p.familias?.plan === 'lite' ? ' · Mini' : ''}</span>
         </span>
         <span style="font-size:12.5px;font-weight:700;color:${actual ? '#1f4a35' : '#9e2a2b'}">${actual ? 'Estás aquí' : 'Cambiar'}</span>
       </button>`; }).join('')}
