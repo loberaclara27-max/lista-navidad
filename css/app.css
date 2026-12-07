@@ -305,3 +305,14 @@ select.campo-ficha{-webkit-appearance:none;appearance:none;font-family:Caveat,cu
 .botones-sin-deseos{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:10px 16px 12px;flex-shrink:0}
 .botones-sin-deseos .boton-sec{min-height:44px}
 .botones-sin-deseos .boton-sec.borde{background:#fbf3e8}
+
+/* Mi perfil y mis familias */
+.avatar-perfil{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;z-index:11;width:42px;height:42px;padding:0;border-radius:50%;border:2.5px solid #fbf3e8;background:#fff;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:22px;line-height:1;box-shadow:0 4px 10px rgba(0,0,0,.35)}
+.avatar-perfil img{width:100%;height:100%;object-fit:cover;display:block}
+.avatar-perfil:focus-visible{outline:2px dashed #fbf3e8;outline-offset:3px}
+.hoja-perfil-usuario{max-height:calc(100dvh - 40px);overflow-y:auto}
+.hoja-perfil-usuario .polaroid{box-shadow:0 5px 10px rgba(40,22,10,.3)}
+.separador-perfil{border-top:1px dashed rgba(98,86,80,.45);margin:2px 0}
+.fila-familia{width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;border:1.5px solid rgba(58,51,48,.18);background:rgba(255,255,255,.65);cursor:pointer;font:inherit;color:#2b2320}
+.fila-familia.actual{border-color:#24402f;background:#eef4ee;cursor:default}
+.fila-familia .circulo-blanco{width:40px;height:40px;box-shadow:inset 0 0 0 1px rgba(58,51,48,.15)}

@@ -153,6 +153,19 @@ function ayudaFlotante() {
         <button type="submit" class="boton boton-peq" id="btn-ayuda" style="align-self:center" ${a.texto.trim() && !st.ocupado ? '' : 'disabled'}>${st.ocupado ? 'Enviando…' : 'Enviar'}</button>`}
   </form></div>` : ''}`;
 }
+async function guardarMiPerfil() {
+  const m = st.miPerfil;
+  if (!m || !m.nombre.trim()) return;
+  st.ocupado = true; st.error = ''; render();
+  let foto = '';
+  if (m.fotoFile) { foto = await subirFoto(m.fotoFile); if (!foto) { st.ocupado = false; st.error = st.avisoFoto || 'No hemos podido subir la foto.'; return render(); } }
+  const { error } = await sb.rpc('actualizar_mi_perfil', { p_perfil: st.perfil.id, p_nombre: m.nombre.trim(), p_emoji: m.emoji || '', p_foto: foto });
+  st.ocupado = false;
+  if (error) return fallo(error, 'No hemos podido guardar tu perfil.');
+  Object.assign(st.perfil, { nombre: m.nombre.trim(), emoji: m.emoji || null, foto_url: foto || st.perfil.foto_url });
+  if (st.fam) { const yo = st.fam.perfiles.find((x) => x.id === st.perfil.id); if (yo) Object.assign(yo, { nombre: st.perfil.nombre, emoji: st.perfil.emoji, foto_url: st.perfil.foto_url }); }
+  st.miPerfil = null; render();
+}
 async function enviarAyuda() {
   const a = st.ayuda;
   if (!a || !a.texto.trim()) return;
@@ -162,6 +175,86 @@ async function enviarAyuda() {
   st.ocupado = false;
   if (error) return fallo(error, 'No se ha podido enviar. Inténtalo otra vez.');
   a.enviado = true; render();
+}
+
+// ---------- Mi perfil y mis familias ----------
+function botonPerfil() {
+  return `<button type="button" class="avatar-perfil" data-accion="abrirMiPerfil" aria-label="Mi perfil y mis familias">${fotoOEmoji(st.perfil)}</button>`;
+}
+const textoRol = (r) => ({ jefe: 'Jefe', elfo: 'Elfo', nino: 'Niño', familiar: 'Familiar' }[r] || r);
+function hojaMiPerfil() {
+  const m = st.miPerfil;
+  const familias = st.perfiles.slice().sort((a, b) => (a.id === st.perfil.id ? -1 : b.id === st.perfil.id ? 1 : 0));
+  return `<div class="velo"><form class="ficha hoja-perfil-usuario" role="dialog" aria-modal="true" aria-labelledby="mp-t" data-form="miPerfil" novalidate>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <h2 id="mp-t" class="grano titulo" style="margin:0;font-size:22px">Mi perfil</h2>
+      <button type="button" class="cerrar" aria-label="Cerrar" data-accion="cerrarMiPerfil">${CERRAR}</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:16px">
+      <div class="polaroid" style="--giro:-3deg;flex-shrink:0"><div class="foto">${m.fotoUrl ? `<img src="${esc(m.fotoUrl)}" alt="">` : `<span aria-hidden="true">${esc(m.emoji || '🎁')}</span>`}</div><div class="pie">${esc(m.nombre)}</div></div>
+      <label class="boton-sec borde" style="position:relative;overflow:hidden">${m.fotoUrl ? 'Cambiar foto' : 'Subir foto'}<input type="file" accept="image/*" data-mi-foto="1" class="subir"></label>
+    </div>
+    <div class="tabla">
+      <div class="dos-col" style="grid-template-columns:minmax(0,3fr) minmax(0,1fr)">
+        <div class="celda"><label for="mp-nombre" class="maquina">Nombre:</label><input id="mp-nombre" class="campo-ficha" data-mi="nombre" type="text" maxlength="60" value="${esc(m.nombre)}"></div>
+        <div class="celda"><label for="mp-emoji" class="maquina">Emoji:</label><input id="mp-emoji" class="campo-ficha emoji-campo" data-mi="emoji" type="text" value="${esc(m.emoji)}" placeholder="+"></div>
+      </div>
+    </div>
+    <span class="nota-peq" style="margin-top:-6px">Tu nombre y tu foto solo cambian en «${esc(st.perfil.familias?.nombre || '')}».</span>
+    ${st.error ? `<p class="aviso">${esc(st.error)}</p>` : ''}
+    <button type="submit" class="boton boton-peq" id="btn-mi" style="align-self:center" ${m.nombre.trim() && !st.ocupado ? '' : 'disabled'}>${st.ocupado ? 'Guardando…' : 'Guardar'}</button>
+
+    <div class="separador-perfil"></div>
+    <h3 class="maquina" style="margin:0;font-size:12px;letter-spacing:2px">Mis familias</h3>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      ${familias.map((p) => { const actual = p.id === st.perfil.id; return `<button type="button" class="fila-familia${actual ? ' actual' : ''}" ${actual ? 'aria-current="true"' : `data-accion="cambiarFamilia" data-valor="${p.id}"`}>
+        <span class="circulo-blanco" aria-hidden="true">${fotoOEmoji(p)}</span>
+        <span style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left">
+          <span style="font-weight:700;font-size:15px">${esc(p.familias?.nombre || '')}</span>
+          <span style="font-size:12.5px;color:#5e4f48">${esc(p.nombre)} · ${textoRol(p.rol)}${p.familias?.plan === 'lite' ? ' · intercambio' : ''}</span>
+        </span>
+        <span style="font-size:12.5px;font-weight:700;color:${actual ? '#1f4a35' : '#9e2a2b'}">${actual ? 'Estás aquí' : 'Cambiar'}</span>
+      </button>`; }).join('')}
+    </div>
+    ${m.uniendo ? `<div style="display:flex;flex-direction:column;gap:6px">
+        <label for="mp-codigo" class="etiqueta">Código o enlace de la otra familia</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="mp-codigo" class="campo" data-mi="codigo" type="text" autocapitalize="characters" value="${esc(m.codigo)}" placeholder="Ej.: AF6E9EA8" style="flex:1">
+          <button type="button" class="boton-sec verde" id="btn-unirme" data-accion="unirmeOtraFamilia" ${codigoDe(m.codigo) && !st.ocupado ? '' : 'disabled'}>Unirme</button>
+        </div>
+        <span class="nota-peq">Entrarás con el mismo nombre y la misma foto; luego puedes cambiarlos allí.</span>
+      </div>`
+      : '<button type="button" class="anadir-enlace" data-accion="mostrarUnirme">+ Unirme a otra familia</button>'}
+    <div class="separador-perfil"></div>
+    <button type="button" class="boton-sec borde" style="align-self:center" data-accion="salir">Cerrar sesión</button>
+  </form></div>`;
+}
+function avisoInvitacion() {
+  const inv = st.invitacionPendiente;
+  return `<div class="velo"><div class="sello aviso-inicio" role="dialog" aria-modal="true" aria-labelledby="inv-t">
+    <h2 id="inv-t" class="grano titulo" style="margin:0;font-size:22px;text-align:center">Te han invitado a «${esc(inv.nombre)}»</h2>
+    <p style="margin:0;text-align:center">¿Quieres unirte? Entrarás con tu mismo nombre y foto, y podrás cambiar entre tus familias desde tu perfil (arriba a la derecha).</p>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+      <button type="button" class="boton boton-peq" data-accion="aceptarInvitacion" ${st.ocupado ? 'disabled' : ''}>${st.ocupado ? 'Uniéndome…' : 'Unirme'}</button>
+      <button type="button" class="boton-sec" data-accion="rechazarInvitacion">Ahora no</button>
+    </div>
+  </div></div>`;
+}
+function codigoDe(texto) {
+  const t = String(texto || '').trim();
+  const m = t.match(/[?&]f=([A-Za-z0-9]{8})/) || t.match(/^([A-Za-z0-9]{8})$/);
+  return m ? m[1].toUpperCase() : '';
+}
+async function unirmeA(codigo) {
+  const yo = st.perfil;
+  st.ocupado = true; st.error = ''; render();
+  const { data: nuevo, error } = await sb.rpc('unirse_familia', { p_codigo: codigo, p_nombre: yo.nombre });
+  if (error) { st.ocupado = false; return fallo(error, /no válido/i.test(error.message || '') ? 'Ese código de familia no existe.' : 'No hemos podido unirte a esa familia.'); }
+  await sb.rpc('actualizar_mi_perfil', { p_perfil: nuevo, p_nombre: yo.nombre, p_emoji: yo.emoji || '', p_foto: yo.foto_url || '' });
+  localStorage.setItem('perfil', nuevo);
+  localStorage.removeItem('invitacion'); st.invitacion = ''; st.invitacionPendiente = null;
+  st.miPerfil = null; st.ocupado = false;
+  await cargar();
 }
 
 // ---------- Carga ----------
@@ -179,7 +272,7 @@ async function cargar() {
   if (dormido()) return ir('dormido');
 
   const { data: perfiles, error } = await sb.from('perfiles')
-    .select('id,nombre,emoji,foto_url,rol,familia_id,gestionado_por,familias(nombre,plan,fecha_intercambio)')
+    .select('id,nombre,emoji,foto_url,rol,familia_id,gestionado_por,creado_en,familias(nombre,plan,fecha_intercambio,codigo_invitacion)')
     .eq('user_id', st.uid);
   if (error) return fallo(error, 'No hemos podido cargar tu perfil.');
   st.perfiles = perfiles || [];
@@ -197,7 +290,17 @@ async function cargar() {
   }
 
   const guardado = localStorage.getItem('perfil');
-  st.perfil = st.perfiles.find((p) => p.id === guardado) || st.perfiles[0];
+  st.invitacionPendiente = null;
+  if (st.invitacion) {
+    const yaDentro = st.perfiles.find((p) => p.familias && p.familias.codigo_invitacion === st.invitacion);
+    if (yaDentro) { localStorage.setItem('perfil', yaDentro.id); localStorage.removeItem('invitacion'); st.invitacion = ''; }
+    else {
+      const { data: nombreFam } = await sb.rpc('familia_por_codigo', { p_codigo: st.invitacion });
+      if (nombreFam) st.invitacionPendiente = { codigo: st.invitacion, nombre: nombreFam };
+      else { localStorage.removeItem('invitacion'); st.invitacion = ''; }
+    }
+  }
+  st.perfil = st.perfiles.find((p) => p.id === (localStorage.getItem('perfil') || guardado)) || st.perfiles[0];
   localStorage.setItem('perfil', st.perfil.id);
   const { data: ninos } = await sb.from('perfiles').select('id,nombre,emoji,foto_url').eq('gestionado_por', st.perfil.id).order('creado_en');
   st.ninos = ninos || [];
@@ -417,7 +520,7 @@ function pCarta() {
       ${st.cartaDe
         ? `<button type="button" id="candado" class="candado" aria-label="Salir de la carta de ${esc(perfilCarta().nombre)}: mantén pulsado">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg></button>`
-        : '<button type="button" class="salir" data-accion="salir">Salir</button>'}
+        : ''}
       <div class="carta-dentro">
         ${st.ninos.length && !st.cartaDe ? `<div class="selector-cartas" role="tablist" aria-label="¿De quién es la carta?">
           <button type="button" role="tab" aria-selected="true">✉️ Mi carta</button>
@@ -615,7 +718,8 @@ const pantallas = {
 };
 function render() {
   const activo = document.activeElement && document.activeElement.id;
-  app.innerHTML = pantallas[st.pantalla]() + (esLite() && ['carta', 'tareas'].includes(st.pantalla) && !st.cartaDe ? ayudaFlotante() : '') + (['carta', 'taller', 'tareas', 'casa'].includes(st.pantalla) && !st.popup && !st.cartaDe && !st.demo ? avisoInstalar() : '');
+  const conPerfil = ['carta', 'taller', 'tareas', 'casa'].includes(st.pantalla) && !st.cartaDe && st.perfil;
+  app.innerHTML = pantallas[st.pantalla]() + (conPerfil ? botonPerfil() + (st.miPerfil ? hojaMiPerfil() : '') + (st.invitacionPendiente && !st.miPerfil ? avisoInvitacion() : '') : '') + (esLite() && ['carta', 'tareas'].includes(st.pantalla) && !st.cartaDe ? ayudaFlotante() : '') + (['carta', 'taller', 'tareas', 'casa'].includes(st.pantalla) && !st.popup && !st.cartaDe && !st.demo ? avisoInstalar() : '');
   ajustarEscala();
   if (activo) { const el = document.getElementById(activo); if (el) { el.focus(); if (el.setSelectionRange && el.type !== 'email' && el.type !== 'range') { const n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) {} } } }
 }
@@ -655,6 +759,19 @@ const acciones = {
     if (!error) { st.error = ''; }
   },
   cambiarCorreo() { st.codigo = ''; localStorage.removeItem(OTP_KEY); ir('sobre'); },
+  abrirMiPerfil() { st.error = ''; st.miPerfil = { nombre: st.perfil.nombre || '', emoji: st.perfil.emoji || '', fotoUrl: st.perfil.foto_url || '', fotoFile: null, codigo: '', uniendo: false }; render(); },
+  cerrarMiPerfil() { st.miPerfil = null; st.error = ''; render(); },
+  mostrarUnirme() { st.miPerfil.uniendo = true; render(); setTimeout(() => document.getElementById('mp-codigo')?.focus(), 30); },
+  async unirmeOtraFamilia() { const c = codigoDe(st.miPerfil.codigo); if (c) await unirmeA(c); },
+  async aceptarInvitacion() { await unirmeA(st.invitacionPendiente.codigo); },
+  rechazarInvitacion() { localStorage.removeItem('invitacion'); st.invitacion = ''; st.invitacionPendiente = null; render(); },
+  async cambiarFamilia(id) {
+    localStorage.setItem('perfil', id);
+    st.miPerfil = null; st.fam = null; st.taller = null; st.ficha = null;
+    st.tareas = Object.assign(st.tareas, { pestana: 'adoptar', ficha: null, nuevo: null, sdVistos: [], ideasPedidas: [] });
+    st.casa = Object.assign(st.casa, { pestana: 'familia', persona: null, ocasion: null, hoja: null });
+    await cargar();
+  },
   abrirAyuda() { st.error = ''; st.ayuda = { texto: '', enviado: false }; render(); setTimeout(() => document.getElementById('ayuda-texto')?.focus(), 30); },
   cerrarAyuda() { st.ayuda = null; st.error = ''; render(); },
   cerrarAvisoInicio() { localStorage.setItem('avisoInicioVisto', '1'); render(); },
@@ -1715,6 +1832,12 @@ app.addEventListener('input', (e) => {
     st.perfilForm.emoji = g; t.value = g;
     t.classList.toggle('puesto', !!g);
     const ayuda = document.getElementById('emoji-ayuda'); if (ayuda) ayuda.textContent = g ? 'Toca para cambiarlo' : 'Toca el + y elige uno del teclado de emojis';
+  } else if (t.dataset.mi) {
+    let v = t.value;
+    if (t.dataset.mi === 'emoji') { v = ultimoGrafema(v); t.value = v; }
+    st.miPerfil[t.dataset.mi] = v;
+    const b1 = document.getElementById('btn-mi'); if (b1) b1.disabled = !st.miPerfil.nombre.trim();
+    const b2 = document.getElementById('btn-unirme'); if (b2) b2.disabled = !codigoDe(st.miPerfil.codigo);
   } else if (t.dataset.ayuda) {
     st.ayuda.texto = t.value;
     const btn = document.getElementById('btn-ayuda'); if (btn) btn.disabled = !t.value.trim();
@@ -1742,6 +1865,11 @@ app.addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'portado') acciones.portado(t.value);
   else if (t.dataset.hoja === 'mes') st.casa.hoja.mes = t.value;
+  else if (t.dataset.miFoto && t.files && t.files[0]) {
+    st.miPerfil.fotoFile = t.files[0];
+    st.miPerfil.fotoUrl = URL.createObjectURL(t.files[0]);
+    render();
+  }
   else if (t.dataset.hojaFoto && t.files && t.files[0]) {
     st.casa.hoja.fotoFile = t.files[0];
     st.casa.hoja.fotoUrl = URL.createObjectURL(t.files[0]);
@@ -1773,6 +1901,7 @@ app.addEventListener('submit', (e) => {
   else if (fm === 'nuevoRegalo') guardarNuevoRegalo();
   else if (fm === 'hojaCasa') guardarHojaCasa();
   else if (fm === 'ayuda') enviarAyuda();
+  else if (fm === 'miPerfil') guardarMiPerfil();
 });
 app.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'remite') { const b = document.getElementById('btn-correo'); if (b && !b.disabled) acciones.enviarCorreo(); }
@@ -1780,6 +1909,7 @@ app.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && st.tareas.ficha) acciones.cerrarTarea();
   if (e.key === 'Escape' && st.tareas.nuevo) acciones.cerrarNuevo();
   if (e.key === 'Escape' && st.casa.hoja) acciones.cerrarHoja();
+  if (e.key === 'Escape' && st.miPerfil) acciones.cerrarMiPerfil();
 });
 
 // ---------- Arranque ----------
@@ -1821,7 +1951,9 @@ if (demo) {
       { id: 'r7', para_perfil_id: 'elena', nombre: 'Taza de cerámica', elfo_perfil_id: 'yo', ocasion_id: 'nino', estado: 'pendiente' }
     ]
   };
-  let demo2 = demo;
+  st.perfiles = [st.perfil, { id: 'otro', nombre: 'Clara', emoji: '🦊', rol: 'elfo', familias: { nombre: 'Intercambio de amigos', plan: 'lite' } }];
+  if (demo === 'invitacion') st.invitacionPendiente = { codigo: 'AF6E9EA8', nombre: 'Intercambio de amigos' };
+  let demo2 = demo === 'invitacion' ? 'carta' : demo;
   if (demo.startsWith('lite')) {
     st.perfil.rol = 'elfo';
     st.perfil.familias = { nombre: 'Intercambio de prueba', plan: 'lite', fecha_intercambio: '2026-12-24' };
