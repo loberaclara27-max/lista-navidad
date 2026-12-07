@@ -56,6 +56,7 @@ function dormido(d = hoy()) {
   return (m === 0 && dia > 6) || (m >= 1 && m <= 9);
 }
 const esSanta = () => st.destinatario === 'santa';
+const esLite = () => !!(st.perfil && st.perfil.familias && st.perfil.familias.plan === 'lite');
 const rolNivel = (r) => ({ familiar: 0, nino: 1, elfo: 2, jefe: 3 }[r] ?? 0);
 const reg = (n) => (n === 1 ? '1 regalo' : `${n} regalos`);
 function ultimoGrafema(v) {
@@ -134,6 +135,35 @@ function avisoNavegadorInterno() {
   </div>`;
 }
 
+// ---------- Ayuda (versión lite) ----------
+function ayudaFlotante() {
+  const a = st.ayuda;
+  return `<button type="button" class="boton-ayuda" data-accion="abrirAyuda" aria-label="Ayuda: cuéntanos si algo falla">?</button>
+  ${a ? `<div class="velo"><form class="ficha" role="dialog" aria-modal="true" aria-labelledby="ay-t" data-form="ayuda" novalidate>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <h2 id="ay-t" class="grano titulo" style="margin:0;font-size:22px">${a.enviado ? '¡Gracias!' : '¿Algo no va bien?'}</h2>
+      <button type="button" class="cerrar" aria-label="Cerrar" data-accion="cerrarAyuda">${CERRAR}</button>
+    </div>
+    ${a.enviado
+      ? '<p style="margin:0;font-size:15px;line-height:1.45;color:#3a2a22">Nos ha llegado tu mensaje. Lo revisamos cada pocos días y lo arreglaremos lo antes posible.</p><button type="button" class="boton boton-peq" style="align-self:center" data-accion="cerrarAyuda">Cerrar</button>'
+      : `<p style="margin:0;font-size:14px;line-height:1.45;color:#5e4f48">Cuéntanos qué ha pasado o qué echas de menos. Ya sabemos en qué pantalla estás y desde qué móvil.</p>
+        <label for="ayuda-texto" class="oculto-accesible">Tu mensaje</label>
+        <textarea id="ayuda-texto" class="campo" data-ayuda="1" rows="5" maxlength="2000" placeholder="Ej.: al guardar un regalo no pasa nada…" style="resize:none;line-height:1.4;font-family:Inter,sans-serif;font-size:15px;border:1.2px solid rgba(98,86,80,.4);border-radius:8px;padding:10px;background:rgba(255,255,255,.6)">${esc(a.texto)}</textarea>
+        ${st.error ? `<p class="aviso">${esc(st.error)}</p>` : ''}
+        <button type="submit" class="boton boton-peq" id="btn-ayuda" style="align-self:center" ${a.texto.trim() && !st.ocupado ? '' : 'disabled'}>${st.ocupado ? 'Enviando…' : 'Enviar'}</button>`}
+  </form></div>` : ''}`;
+}
+async function enviarAyuda() {
+  const a = st.ayuda;
+  if (!a || !a.texto.trim()) return;
+  st.ocupado = true; st.error = ''; render();
+  const pantalla = st.pantalla + (st.pantalla === 'tareas' ? '/' + st.tareas.pestana : '');
+  const { error } = await sb.from('reportes').insert({ familia_id: st.perfil.familia_id, perfil_id: st.perfil.id, mensaje: a.texto.trim(), pantalla, navegador: navigator.userAgent.slice(0, 300) });
+  st.ocupado = false;
+  if (error) return fallo(error, 'No se ha podido enviar. Inténtalo otra vez.');
+  a.enviado = true; render();
+}
+
 // ---------- Carga ----------
 async function cargar() {
   st.pantalla = 'cargando'; render();
@@ -149,7 +179,7 @@ async function cargar() {
   if (dormido()) return ir('dormido');
 
   const { data: perfiles, error } = await sb.from('perfiles')
-    .select('id,nombre,emoji,foto_url,rol,familia_id,gestionado_por,familias(nombre)')
+    .select('id,nombre,emoji,foto_url,rol,familia_id,gestionado_por,familias(nombre,plan,fecha_intercambio)')
     .eq('user_id', st.uid);
   if (error) return fallo(error, 'No hemos podido cargar tu perfil.');
   st.perfiles = perfiles || [];
@@ -205,6 +235,11 @@ async function cargarCarta() {
   }
   st.popup = !st.cartaDe && !st.carta && st.deseos.length === 0;
   st.cartaGuardada = false;
+  st.peticionesIdeas = 0;
+  if (!st.cartaDe && esLite()) {
+    const { data: n } = await sb.rpc('peticiones_ideas_para', { p_perfil: p.id });
+    st.peticionesIdeas = n || 0;
+  }
 }
 
 // ---------- Pantallas ----------
@@ -351,7 +386,7 @@ function menu(activa) {
     { id: 'casa', nombre: 'Mi casa', icono: 'pins-casa.png', alto: 32, jefe: true },
     { id: 'tareas', nombre: 'Mis tareas', icono: 'pins-tareas.png', alto: 32 },
     { id: 'taller', nombre: 'Taller', icono: 'pins-taller.png', alto: 34 }
-  ].filter((x) => !x.jefe || st.perfil.rol === 'jefe');
+  ].filter((x) => (!x.jefe || st.perfil.rol === 'jefe') && (!esLite() || x.id === 'carta' || x.id === 'tareas'));
   return `<nav class="menu papel-sin-sombra" aria-label="Menú principal">
     ${items.map((x) => {
       const on = x.id === activa;
@@ -402,6 +437,7 @@ function pCarta() {
             <input id="portado" class="portado" type="range" min="0" max="100" step="25" value="${portado}" aria-valuetext="${CARAS[activa].nombre}">
           </div>
           <div class="renglon"><span class="mano">Así que ${santa ? 'te quiero pedir:' : 'os quiero pedir:'}</span></div>
+          ${st.peticionesIdeas ? `<div class="aviso-ideas" role="status">💌 ${st.peticionesIdeas === 1 ? 'Un elfo se ha quedado' : `${st.peticionesIdeas} elfos se han quedado`} sin ideas para ti: añade algún deseo más.</div>` : ''}
           ${deseos}
           <div class="renglon"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;margin-bottom:9px">${ESTRELLA}</svg>
             <button type="button" class="anadir" data-accion="nuevoDeseo">${st.deseos.length ? 'Pulsa para añadir otro regalo' : 'Pulsa para añadir regalo'}</button></div>
@@ -579,7 +615,7 @@ const pantallas = {
 };
 function render() {
   const activo = document.activeElement && document.activeElement.id;
-  app.innerHTML = pantallas[st.pantalla]() + (['carta', 'taller', 'tareas', 'casa'].includes(st.pantalla) && !st.popup && !st.cartaDe && !st.demo ? avisoInstalar() : '');
+  app.innerHTML = pantallas[st.pantalla]() + (esLite() && ['carta', 'tareas'].includes(st.pantalla) && !st.cartaDe ? ayudaFlotante() : '') + (['carta', 'taller', 'tareas', 'casa'].includes(st.pantalla) && !st.popup && !st.cartaDe && !st.demo ? avisoInstalar() : '');
   ajustarEscala();
   if (activo) { const el = document.getElementById(activo); if (el) { el.focus(); if (el.setSelectionRange && el.type !== 'email' && el.type !== 'range') { const n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) {} } } }
 }
@@ -619,6 +655,8 @@ const acciones = {
     if (!error) { st.error = ''; }
   },
   cambiarCorreo() { st.codigo = ''; localStorage.removeItem(OTP_KEY); ir('sobre'); },
+  abrirAyuda() { st.error = ''; st.ayuda = { texto: '', enviado: false }; render(); setTimeout(() => document.getElementById('ayuda-texto')?.focus(), 30); },
+  cerrarAyuda() { st.ayuda = null; st.error = ''; render(); },
   cerrarAvisoInicio() { localStorage.setItem('avisoInicioVisto', '1'); render(); },
   async instalarApp() {
     if (!promptInstalar) return;
@@ -690,6 +728,7 @@ const acciones = {
     await cargarCarta(); st.popup = false; render();
   },
   async ir(v) {
+    if (esLite() && (v === 'taller' || v === 'casa')) return;
     if (v === 'taller') {
       st.taller = null; ir('taller');
       const { data, error } = await sb.rpc('taller', { p_familia: st.perfil.familia_id });
@@ -757,7 +796,7 @@ const MAS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke=
 const ENLACE_ICONO = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"></path></svg>';
 
 st.fam = null;          // { perfiles, ocasiones, regalos, codigo }
-st.tareas = { pestana: 'adoptar', sub: 'elfo', saltados: [], ficha: null, nuevo: null, saliendo: '' };
+st.tareas = { pestana: 'adoptar', sub: 'elfo', saltados: [], ficha: null, nuevo: null, saliendo: '', sdVistos: [], ideasPedidas: [] };
 // Los regalos saltados se van al final de la cola y se recuerdan en este móvil: Adoptar es una lista sin fin
 const claveSaltados = () => `saltados-${st.perfil ? st.perfil.id : ''}`;
 function leerSaltados() {
@@ -804,8 +843,18 @@ function cuandoOcasion(o) {
   const t = `${f.fecha.getDate()} ${MESES[f.fecha.getMonth()]}`;
   return `${t} · ${f.dias < 0 ? 'ya pasó' : f.dias === 0 ? '¡es hoy!' : f.dias === 1 ? 'falta 1 día' : `faltan ${f.dias} días`}`;
 }
+function fechaIntercambio() {
+  const fi = st.perfil && st.perfil.familias && st.perfil.familias.fecha_intercambio;
+  if (!fi) return null;
+  const [y, m, d] = fi.split('-').map(Number);
+  const ahora = hoy();
+  const base = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+  const fecha = new Date(y, m - 1, d);
+  return { fecha, dias: Math.round((fecha - base) / 86400000) };
+}
+const textoDias = (f) => (f.dias < 0 ? 'ya pasó' : f.dias === 0 ? '¡es hoy!' : f.dias === 1 ? 'falta 1 día' : `faltan ${f.dias} días`);
 function estadoVisible(r) {
-  const f = fechaOcasion(st.fam.ocasiones.find((o) => o.id === r.ocasion_id));
+  const f = esLite() ? fechaIntercambio() : fechaOcasion(st.fam.ocasiones.find((o) => o.id === r.ocasion_id));
   if ((r.estado === 'en_casa' || r.estado === 'envuelto') && f && f.dias < 0) return 'entregado';
   return r.estado;
 }
@@ -834,6 +883,21 @@ function colaAdoptar() {
   const huerfanos = st.fam.regalos.filter((r) => !r.elfo_perfil_id);
   const s = st.tareas.saltados;
   return huerfanos.sort((a, b) => s.indexOf(a.id) - s.indexOf(b.id) || (b.favorito - a.favorito));
+}
+// Versión lite: tras una vuelta por los deseos libres, salen las personas a las que ya no les quedan deseos
+function sinDeseosLibres() {
+  const libres = new Set(st.fam.regalos.filter((r) => !r.elfo_perfil_id).map((r) => r.para_perfil_id));
+  return st.fam.perfiles
+    .filter((p) => p.id !== st.perfil.id && p.user_id !== st.uid && p.rol !== 'familiar' && !libres.has(p.id) && !st.tareas.sdVistos.includes(p.id))
+    .map((p) => ({ tipo: 'sinDeseos', id: 'sd-' + p.id, perfil: p }));
+}
+function colaTarjetas() {
+  const t = st.tareas;
+  if (t.pestana === 'revisar' && t.sub === 'ocasion') return colaSinOcasion();
+  const cola = colaAdoptar();
+  if (!esLite() || t.pestana !== 'adoptar') return cola;
+  const s = t.saltados;
+  return cola.filter((r) => !s.includes(r.id)).concat(sinDeseosLibres(), cola.filter((r) => s.includes(r.id)));
 }
 function colaSinOcasion() {
   const s = st.tareas.saltados;
@@ -906,8 +970,9 @@ function pTareas() {
 function cuerpoTarjetas() {
   const t = st.tareas;
   const revisar = t.pestana === 'revisar';
-  const cola = revisar && t.sub === 'ocasion' ? colaSinOcasion() : colaAdoptar();
+  const cola = colaTarjetas();
   const r = cola[0];
+  const nLibres = colaAdoptar().length;
   let cabeza = '';
   if (revisar) {
     const n1 = colaAdoptar().length, n2 = colaSinOcasion().length;
@@ -916,7 +981,7 @@ function cuerpoTarjetas() {
     </div>`;
   } else {
     cabeza = `<div class="linea-contador">
-      <p class="maquina claro-rojo">${cola.length === 1 ? 'Queda 1 regalo sin elfo' : `Quedan ${cola.length} regalos sin elfo`}</p>
+      <p class="maquina claro-rojo">${nLibres === 1 ? 'Queda 1 regalo sin elfo' : `Quedan ${nLibres} regalos sin elfo`}</p>
       <button type="button" class="boton-sec boton-mini" data-accion="nuevoRegaloSorpresa">${MAS} Apuntar regalo</button>
     </div>`;
   }
@@ -931,6 +996,35 @@ function cuerpoTarjetas() {
       titulo = '¡Ni un regalo huérfano!'; texto = 'Todos los deseos ya tienen elfo. ¡Este taller es una máquina!'; boton = 'Ver mis pendientes'; accion = 'pestanaTareas';
     }
     return `${cabeza}<div class="centro-vacio">${vacioTarjeta(titulo, texto, boton, accion, boton === 'Ver mis pendientes' ? 'pendientes' : (t.sub === 'elfo' ? 'ocasion' : 'elfo'))}</div>`;
+  }
+  if (r.tipo === 'sinDeseos') {
+    const p = r.perfil;
+    const pedido = t.ideasPedidas.includes(p.id);
+    return `${cabeza}
+    <div class="zona-tarjeta">
+      <div class="escala-tarjeta">
+        ${cola[1] ? '<div class="hoja-lisa sombra-roja detras-tarjeta" aria-hidden="true"></div>' : ''}
+        <article class="tarjeta-arrastre${t.saliendo ? ' sale-' + t.saliendo : ''}" data-swipe="" aria-label="${esc(p.nombre)} ya no tiene más deseos libres">
+          <div class="hoja-regalo">
+            <div class="cabecera-regalo">
+              <div class="maquina" style="font-size:12px;letter-spacing:2.5px">Deseos de</div>
+              <div class="grano titulo" style="font-size:25px;line-height:1.15;margin-top:4px">${esc(p.nombre)}</div>
+              <div style="margin-top:10px;border-top:1.5px solid rgba(158,42,43,.55)"></div>
+            </div>
+            <div class="tabla-regalo" style="top:176px;border:none">
+              <p class="mano" style="margin:6px 4px 0;font-size:30px;line-height:1.05">Ya no le quedan deseos libres 🎁</p>
+              <p style="margin:10px 4px 0;font-size:15px;line-height:1.45;color:#4a3d36">Otros elfos ya han adoptado todo lo que pidió. Puedes pedirle más ideas, sin que sepa que has sido tú, o regalarle algo que ya tengas en mente.</p>
+            </div>
+            <div class="polaroid-regalo"><div class="foto">${fotoOEmoji(p)}</div></div>
+          </div>
+        </article>
+      </div>
+    </div>
+    <div class="botones-sin-deseos">
+      <button type="button" class="boton-sec borde" data-accion="pedirIdeas" data-valor="${p.id}" ${pedido ? 'disabled' : ''}>${pedido ? '✓ Ya se lo has pedido' : '💌 Pedirle más ideas'}</button>
+      <button type="button" class="boton-sec verde" data-accion="regaloSinDeseos" data-valor="${p.id}">${MAS} Ya sé qué regalarle</button>
+      <button type="button" class="enlace-claro maquina" data-accion="saltarTarjeta">Siguiente</button>
+    </div>`;
   }
   const pequena = revisar;
   const siguiente = cola[1] ? '<div class="hoja-lisa sombra-roja detras-tarjeta" aria-hidden="true"></div>' : '';
@@ -971,15 +1065,17 @@ function cuerpoLista() {
   const enTab = mios.filter((r) => { const e = estadoVisible(r); return pend ? (e === 'pendiente' || e === 'pedido') : (e === 'en_casa' || e === 'envuelto' || e === 'entregado'); });
   const cuenta = (k) => mios.filter((r) => estadoVisible(r) === k).length;
   const marcadores = pend ? [['Sin empezar', cuenta('pendiente')], ['Pedidos', cuenta('pedido')]] : [['Conseguidos', cuenta('en_casa')], ['Envueltos', cuenta('envuelto')]];
-  const grupos = st.fam.ocasiones.map((o) => ({ o, f: fechaOcasion(o), items: enTab.filter((r) => r.ocasion_id === o.id) }))
+  const lite = esLite();
+  const grupos = lite ? [] : st.fam.ocasiones.map((o) => ({ o, f: fechaOcasion(o), items: enTab.filter((r) => r.ocasion_id === o.id) }))
     .filter((g) => g.items.length)
     .sort((a, b) => { const pa = a.f && a.f.dias < 0, pb = b.f && b.f.dias < 0; if (pa !== pb) return pa ? 1 : -1; return (a.f ? a.f.dias : 999) - (b.f ? b.f.dias : 999); });
-  const sinOc = enTab.filter((r) => !r.ocasion_id);
-  if (sinOc.length) grupos.push({ o: { nombre: 'Sin ocasión', icono: '' }, f: null, items: sinOc, sin: true });
+  const sinOc = lite ? enTab : enTab.filter((r) => !r.ocasion_id);
+  if (sinOc.length) grupos.push(lite ? { o: { nombre: 'Intercambio' }, f: fechaIntercambio(), items: sinOc, sin: !fechaIntercambio() } : { o: { nombre: 'Sin ocasión', icono: '' }, f: null, items: sinOc, sin: true });
+  const sinRegalo = lite && pend ? st.fam.perfiles.filter((p) => p.id !== st.perfil.id && p.user_id !== st.uid && p.rol !== 'familiar' && !mios.some((r) => r.para_perfil_id === p.id)) : [];
   const etiqueta = (r, i) => {
     const p = persona(r.para_perfil_id) || {};
     const e = estadoVisible(r);
-    const faltaPrecio = !pend && !Number(r.precio);
+    const faltaPrecio = !lite && !pend && !Number(r.precio);
     return `<div class="etiqueta-caja" style="transform:rotate(${i % 2 ? 0.8 : -0.8}deg);${e === 'entregado' ? 'opacity:.62' : ''}">
       <svg class="cordel" viewBox="0 0 40 30" aria-hidden="true"><path d="M38 15 C 28 13, 20 4, 10 8 C 2 11, 4 22, 0 26" fill="none" stroke="#c9a24a" stroke-width="1.6" stroke-linecap="round"></path></svg>
       <button type="button" class="tag papel-sin-sombra" data-accion="abrirTarea" data-valor="${r.id}" aria-label="${esc(r.nombre)}, para ${esc(p.nombre || '')}, ${EST[e][0].toLowerCase()}. Abrir ficha">
@@ -993,6 +1089,8 @@ function cuerpoLista() {
   };
   return `
   <div class="scroll-lista">
+    ${sinRegalo.length ? `<div class="tira-sin-regalo"><span class="maquina">Aún no tienes regalo para:</span>
+      <div class="nombres-sin-regalo">${sinRegalo.map((p) => `<button type="button" class="opcion opcion-crema" data-accion="nuevoRegaloSorpresa" data-valor="${p.id}">${esc(p.emoji || '')} ${esc(p.nombre)}</button>`).join('')}</div></div>` : ''}
     <div class="marcadores">
       ${marcadores.map(([tit, v]) => `<div class="tablero tablero-peq" role="group" aria-label="${tit}: ${v}"><div class="maquina">${tit}</div><div style="display:flex;gap:4px" aria-hidden="true">${digitosDe(v).map((d) => `<span class="ficha-digito">${d}</span>`).join('')}</div></div>`).join('')}
     </div>
@@ -1019,7 +1117,7 @@ function fichaTarea() {
     <form class="ficha ficha-tarea" role="dialog" aria-modal="true" aria-labelledby="ft-t" data-form="tarea" novalidate>
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
         <div>
-          <div class="maquina" style="font-size:11px;letter-spacing:2px">Para ${esc(p.nombre || '')} <span style="letter-spacing:0">${esc(p.emoji || '')}</span> · ${o ? esc(o.nombre) : 'sin ocasión'}</div>
+          <div class="maquina" style="font-size:11px;letter-spacing:2px">Para ${esc(p.nombre || '')} <span style="letter-spacing:0">${esc(p.emoji || '')}</span>${esLite() ? '' : ` · ${o ? esc(o.nombre) : 'sin ocasión'}`}</div>
           <h2 id="ft-t" class="grano titulo" style="margin:4px 0 0;font-size:22px;line-height:1.2">${esc(r.nombre)}</h2>
           ${st.error ? `<p class="aviso" style="text-align:left;margin-top:4px">${esc(st.error)}</p>` : ''}
         </div>
@@ -1036,14 +1134,14 @@ function fichaTarea() {
         ${verEscondite ? `<div class="celda"><label for="t-esc" class="maquina">Escondido en:</label><input id="t-esc" class="campo-ficha" data-tarea="escondite" type="text" maxlength="80" value="${esc(f.escondite)}" placeholder="¿Dónde lo has guardado?"></div>` : ''}
         <div class="celda"><label for="t-precio" class="maquina">Precio:</label>
           <div style="display:flex;align-items:baseline;gap:4px;max-width:160px"><input id="t-precio" class="campo-ficha" data-tarea="precio" type="text" inputmode="decimal" value="${esc(f.precio)}" placeholder="0,00"><span class="mano" style="font-size:22px">€</span></div></div>
-        <div class="celda" style="padding-right:0"><span class="maquina" id="pag-etq">Pagado por:</span>
+        ${esLite() ? '' : `<div class="celda" style="padding-right:0"><span class="maquina" id="pag-etq">Pagado por:</span>
           <div role="radiogroup" aria-labelledby="pag-etq" class="fila-pagadores">
             ${elfosFamilia().map((e) => `<button type="button" role="radio" aria-checked="${f.pagado === e.id}" class="pagador" data-accion="pagadoTarea" data-valor="${e.id}"><span class="circulo-pagador${f.pagado === e.id ? ' activo' : ''}" aria-hidden="true">${fotoOEmoji(e)}</span><span class="nombre-pagador">${esc(nombreDe(e.id))}</span></button>`).join('')}
           </div></div>
         <div class="celda"><span class="maquina" id="oct-etq">Ocasión:</span>
           <div role="radiogroup" aria-labelledby="oct-etq" class="opciones">
             ${st.fam.ocasiones.map((oc) => `<button type="button" role="radio" aria-checked="${f.ocasion === oc.id}" class="opcion" data-accion="ocasionTarea" data-valor="${oc.id}" style="${f.ocasion === oc.id ? 'background:#24402f;color:#fff;border-color:#24402f' : ''}">${esc(oc.icono || '')} ${esc(oc.nombre)}</button>`).join('')}
-          </div></div>
+          </div></div>`}
         ${r.observaciones ? `<div class="celda"><span class="maquina">Notas:</span><span class="mano m20">${esc(r.observaciones)}</span></div>` : ''}
         ${filaFotos(r)}
         ${filaEnlaces(r)}
@@ -1065,7 +1163,7 @@ function fichaNuevoRegalo() {
         <h2 id="nr-t" class="grano titulo" style="margin:0;font-size:22px">Apuntar un regalo</h2>
         <button type="button" class="cerrar" aria-label="Cerrar" data-accion="cerrarNuevo">${CERRAR}</button>
       </div>
-      <p style="margin:-6px 0 0;font-size:13px;line-height:1.4;color:#5e4f48">Para regalos sorpresa o para familiares sin app. Queda adoptado por ti y no sale en ninguna carta.</p>
+      <p style="margin:-6px 0 0;font-size:13px;line-height:1.4;color:#5e4f48">${esLite() ? 'Para regalar algo que no está en su carta. Queda adoptado por ti y la otra persona no lo ve.' : 'Para regalos sorpresa o para familiares sin app. Queda adoptado por ti y no sale en ninguna carta.'}</p>
       <div style="display:flex;flex-direction:column;gap:6px"><span class="etiqueta" id="para-etq">¿Para quién? <span style="color:#9e2a2b">*</span></span>
         <div role="radiogroup" aria-labelledby="para-etq" class="opciones">
           ${gente.map((p) => `<button type="button" role="radio" aria-checked="${f.para === p.id}" class="opcion" data-accion="paraNuevo" data-valor="${p.id}" style="${f.para === p.id ? 'background:#24402f;color:#fff;border-color:#24402f' : ''}">${esc(p.emoji || '')} ${esc(p.nombre)}</button>`).join('')}
@@ -1350,20 +1448,17 @@ function lanzarTarjeta(direccion, despues) {
     render();
   }, 300);
 }
-function tarjetaActual() {
-  const t = st.tareas;
-  const cola = t.pestana === 'revisar' && t.sub === 'ocasion' ? colaSinOcasion() : colaAdoptar();
-  return cola[0];
-}
+function tarjetaActual() { return colaTarjetas()[0]; }
 Object.assign(acciones, {
   pestanaTareas(v) { st.tareas.pestana = v; render(); },
   subRevisar(v) { st.tareas.sub = v; render(); },
   saltarTarjeta() {
     const r = tarjetaActual(); if (!r) return;
+    if (r.tipo === 'sinDeseos') return lanzarTarjeta('izq', async () => { st.tareas.sdVistos.push(r.perfil.id); });
     lanzarTarjeta('izq', async () => { st.tareas.saltados = st.tareas.saltados.filter((x) => x !== r.id).concat([r.id]); guardarSaltados(); });
   },
   adoptarTarjeta() {
-    const r = tarjetaActual(); if (!r) return;
+    const r = tarjetaActual(); if (!r || r.tipo === 'sinDeseos') return;
     lanzarTarjeta('der', async () => {
       const { data, error } = await sb.rpc('adoptar_regalo', { p_regalo: r.id });
       if (error) throw error;
@@ -1409,6 +1504,12 @@ Object.assign(acciones, {
     st.tareas.ficha = null;
     await recargarFamilia();
   },
+  async pedirIdeas(id) {
+    const { error } = await sb.rpc('pedir_ideas', { p_para: id });
+    if (error) return fallo(error, 'No hemos podido avisarle. Inténtalo otra vez.');
+    st.tareas.ideasPedidas.push(id); render();
+  },
+  regaloSinDeseos(id) { st.tareas.sdVistos.push(id); acciones.nuevoRegaloSorpresa(id); },
   nuevoRegaloSorpresa(para) { st.tareas.nuevo = { para: para || '', nombre: '', tienda: '', talla: '', enlace: '', observaciones: '' }; render(); },
   cerrarNuevo() { st.tareas.nuevo = null; render(); },
   paraNuevo(v) { st.tareas.nuevo.para = v; render(); },
@@ -1614,6 +1715,9 @@ app.addEventListener('input', (e) => {
     st.perfilForm.emoji = g; t.value = g;
     t.classList.toggle('puesto', !!g);
     const ayuda = document.getElementById('emoji-ayuda'); if (ayuda) ayuda.textContent = g ? 'Toca para cambiarlo' : 'Toca el + y elige uno del teclado de emojis';
+  } else if (t.dataset.ayuda) {
+    st.ayuda.texto = t.value;
+    const btn = document.getElementById('btn-ayuda'); if (btn) btn.disabled = !t.value.trim();
   } else if (t.dataset.tarea) {
     st.tareas.ficha[t.dataset.tarea] = t.value;
   } else if (t.dataset.nuevo) {
@@ -1668,6 +1772,7 @@ app.addEventListener('submit', (e) => {
   else if (fm === 'tarea') guardarTarea();
   else if (fm === 'nuevoRegalo') guardarNuevoRegalo();
   else if (fm === 'hojaCasa') guardarHojaCasa();
+  else if (fm === 'ayuda') enviarAyuda();
 });
 app.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'remite') { const b = document.getElementById('btn-correo'); if (b && !b.disabled) acciones.enviarCorreo(); }
@@ -1716,11 +1821,22 @@ if (demo) {
       { id: 'r7', para_perfil_id: 'elena', nombre: 'Taza de cerámica', elfo_perfil_id: 'yo', ocasion_id: 'nino', estado: 'pendiente' }
     ]
   };
-  if (demo === 'nino') { st.cartaDe = 'lucas'; ir('carta'); }
-  else if (demo.startsWith('tareas')) { st.tareas.pestana = demo.split('-')[1] || 'adoptar'; ir('tareas'); }
-  else if (demo.startsWith('casa')) { st.casa.pestana = demo.split('-')[1] || 'familia'; ir('casa'); }
-  else if (demo === 'instalar') ir('carta');
-  else ir(demo);
+  let demo2 = demo;
+  if (demo.startsWith('lite')) {
+    st.perfil.rol = 'elfo';
+    st.perfil.familias = { nombre: 'Intercambio de prueba', plan: 'lite', fecha_intercambio: '2026-12-24' };
+    st.ninos = [];
+    st.fam.perfiles = st.fam.perfiles.filter((p) => p.rol !== 'familiar').map((p) => Object.assign({}, p, { rol: 'elfo', gestionado_por: null }));
+    st.fam.regalos = st.fam.regalos.filter((r) => r.para_perfil_id !== 'carmen').map((r) => Object.assign({}, r, { ocasion_id: null }));
+    st.fam.regalos.push({ id: 'r9', para_perfil_id: 'ana', nombre: 'Taza bonita', elfo_perfil_id: 'pablo', estado: 'pedido' });
+    st.peticionesIdeas = 2;
+    demo2 = demo.slice(5) || 'carta';
+  }
+  if (demo2 === 'nino') { st.cartaDe = 'lucas'; ir('carta'); }
+  else if (demo2.startsWith('tareas')) { st.tareas.pestana = demo2.split('-')[1] || 'adoptar'; ir('tareas'); }
+  else if (demo2.startsWith('casa')) { st.casa.pestana = demo2.split('-')[1] || 'familia'; ir('casa'); }
+  else if (demo2 === 'instalar') ir('carta');
+  else ir(demo2);
 } else {
   cargar().catch((e) => fallo(e));
 }
