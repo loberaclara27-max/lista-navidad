@@ -1446,7 +1446,7 @@ function casaPresupuesto() {
   });
   const listaDeudas = Object.values(deudas).sort((a, b) => b.t - a.t);
   const pendiente = listaDeudas.reduce((a, d) => a + d.t, 0);
-  const porPersona = st.fam.perfiles.map((p) => { const x = regalosPara(p.id); return { p, n: x.length, t: x.reduce((a, r) => a + (Number(r.precio) || 0), 0) }; })
+  const porPersona = st.fam.perfiles.map((p) => { const x = regalosPara(p.id); return { p, n: x.filter((r) => r.elfo_perfil_id).length, t: x.reduce((a, r) => a + (Number(r.precio) || 0), 0) }; })
     .filter((x) => x.t > 0).sort((a, b) => b.t - a.t);
   const maxT = Math.max(1, ...porPersona.map((x) => x.t));
   return `
