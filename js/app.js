@@ -75,7 +75,14 @@ function ajustarEscala() {
 }
 window.addEventListener('resize', ajustarEscala);
 
-function ir(p) { st.pantalla = p; st.error = ''; render(); }
+function ir(p) { st.pantalla = p; st.error = ''; render(); apuntarVisita(); }
+// Registro de uso para el panel: una visita por pantalla (el servidor ignora repeticiones en 10 min)
+function apuntarVisita() {
+  if (st.demo || !st.uid || st.uid === 'demo' || !st.perfil || !st.perfil.id) return;
+  if (['cargando', 'sobre', 'codigo', 'perfil', 'espera', 'dormido'].includes(st.pantalla)) return;
+  sb.rpc('registrar_visita', { p_perfil: st.perfil.id, p_pantalla: st.pantalla }).then(() => {}, () => {});
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') apuntarVisita(); });
 function fallo(e, texto) {
   console.error(e);
   st.error = texto || 'Algo ha fallado. Inténtalo de nuevo.';
